@@ -110,7 +110,7 @@ def _build_stt_params(opts: AgentCascadeOptions, sample_rate: int) -> StreamingP
     return config_builder.construct_streaming_params(merged)
 
 
-def _parse_tts_config(pairs: tuple[str, ...]) -> dict[str, str]:
+def _parse_tts_config(pairs: tuple[str, ...], *, json_mode: bool) -> dict[str, str]:
     """Parse --tts-config KEY=VALUE pairs into extra streaming-TTS query params,
     rejecting keys that have a named flag (or are cascade-owned)."""
     extra: dict[str, str] = {}
@@ -125,7 +125,32 @@ def _parse_tts_config(pairs: tuple[str, ...]) -> dict[str, str]:
         if key in _RESERVED_TTS_KEYS:
             raise UsageError(_RESERVED_TTS_KEYS[key])
         extra[key] = value
+    _check_word_timestamps_alias(extra, json_mode=json_mode)
     return extra
+
+
+def _check_word_timestamps_alias(extra: Mapping[str, str], *, json_mode: bool) -> None:
+    """Warn on --tts-config word_boundaries, the earlier name of word_timestamps (the TTS
+    session sends it as word_timestamps), and refuse the two names with different values,
+    which the server would refuse too."""
+    earlier = extra.get(tts_session.WORD_BOUNDARIES)
+    if earlier is None:
+        return
+    current = extra.get(tts_session.WORD_TIMESTAMPS, earlier)
+    if _is_on(current) != _is_on(earlier):
+        raise UsageError(
+            "--tts-config word_boundaries and word_timestamps disagree.",
+            suggestion="word_boundaries is the earlier name of word_timestamps; pass only "
+            "word_timestamps.",
+        )
+    output.emit_warning(
+        "--tts-config word_boundaries is deprecated; use word_timestamps.", json_mode=json_mode
+    )
+
+
+def _is_on(value: str) -> bool:
+    """A boolean query value as the TTS server reads it: true or 1, in any case."""
+    return value.strip().lower() in ("true", "1")
 
 
 def _web_search_note() -> str | None:
@@ -357,7 +382,7 @@ def run_agent_cascade(opts: AgentCascadeOptions, state: AppState, *, json_mode: 
     # Parse the LLM/TTS escape hatches before opening the device, so a bad KEY=VALUE
     # fails fast instead of after the mic is live.
     llm_extra = llm.parse_gateway_overrides(opts.llm_config)
-    tts_extra = _parse_tts_config(opts.tts_config)
+    tts_extra = _parse_tts_config(opts.tts_config, json_mode=json_mode)
     # Resolve MCP servers before opening the device, so a malformed config fails fast.
     mcp_servers = _resolve_mcp_servers(opts.mcp_config)
     # Normalize --auto-write subtrees (and reject them without --files) before the device opens.

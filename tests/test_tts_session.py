@@ -51,7 +51,10 @@ def test_ws_url_includes_set_params_only():
 def test_ws_url_is_the_documented_production_endpoint():
     use_env("production")
     url = session.ws_url(session.SpeakConfig(text="hi", voice="jane").query_params())
-    assert url == "wss://tts.us.assemblyai.com/v1/ws?voice_id=aai-jane&encoding=pcm_s16le"
+    assert url == (
+        "wss://tts.us.assemblyai.com/v1/ws?voice_id=aai-jane&encoding=pcm_s16le"
+        "&word_timestamps=true"
+    )
 
 
 def test_ws_url_no_params_has_no_query_string():
@@ -63,18 +66,39 @@ def test_query_params_named_fields_override_extra():
     cfg = session.SpeakConfig(
         text="hi",
         language="de",
-        extra={"encoding": "pcm_mulaw", "language": "x", "word_boundaries": "false"},
+        extra={"encoding": "pcm_mulaw", "language": "x", "chunk_size_ms": "100"},
     )
     assert cfg.query_params() == {
-        "word_boundaries": "false",
+        "chunk_size_ms": "100",
         "language": "german",
         "encoding": "pcm_s16le",
+        "word_timestamps": "true",
     }
 
 
 def test_query_params_serializes_sample_rate_as_string():
     cfg = session.SpeakConfig(text="hi", sample_rate=16000)
-    assert cfg.query_params() == {"sample_rate": "16000", "encoding": "pcm_s16le"}
+    assert cfg.query_params() == {
+        "sample_rate": "16000",
+        "encoding": "pcm_s16le",
+        "word_timestamps": "true",
+    }
+
+
+@pytest.mark.parametrize(
+    ("extra", "sent"),
+    [
+        ({}, "true"),
+        ({"word_timestamps": "false"}, "false"),
+        # The earlier name rides as word_timestamps, so the server answers with the new names.
+        ({"word_boundaries": "false"}, "false"),
+        ({"word_boundaries": "false", "word_timestamps": "true"}, "true"),
+    ],
+    ids=["default", "word_timestamps", "word_boundaries", "both"],
+)
+def test_query_params_always_sends_word_timestamps_never_word_boundaries(extra, sent):
+    params = session.SpeakConfig(text="hi", extra=extra).query_params()
+    assert params == {"encoding": "pcm_s16le", "word_timestamps": sent}
 
 
 def _set_attr(obj: object, name: str, value: object) -> None:
