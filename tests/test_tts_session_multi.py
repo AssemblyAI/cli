@@ -106,14 +106,16 @@ def test_synthesize_chunked_streams_each_chunk_to_on_audio(monkeypatch):
     assert streamed == [(b"\x01\x02", 16000), (b"\x03\x04", 16000)]
 
 
-def test_synthesize_ignores_unknown_frames():
-    # The protocol may add frame types (WordBoundaries today); they must be skipped.
+@pytest.mark.parametrize("kind", ["WordTimestamps", "WordBoundaries"])
+def test_synthesize_ignores_unknown_frames(kind):
+    # Frame types the CLI does not read are skipped: word timings arrive as WordTimestamps,
+    # or as WordBoundaries from a server that still answers with the earlier names.
     ws = FakeWS(
         [
             begin_frame(),
             audio_chunk(b"\x01\x02"),
             flush_done_frame(),
-            json.dumps({"type": "WordBoundaries", "flush_id": 0, "words": []}),
+            json.dumps({"type": kind, "flush_id": 0, "words": []}),
         ]
     )
     result = session.synthesize("k", session.SpeakConfig(text="hi"), connect=lambda *a, **k: ws)
@@ -121,12 +123,12 @@ def test_synthesize_ignores_unknown_frames():
 
 
 def test_terminate_waits_for_termination_skipping_late_frames():
-    # After Terminate, frames like a late WordBoundaries arrive before Termination.
+    # After Terminate, frames like a late WordTimestamps arrive before Termination.
     ws = FakeWS(
         [
             begin_frame(),
             flush_done_frame(),
-            json.dumps({"type": "WordBoundaries", "flush_id": 0, "words": []}),
+            json.dumps({"type": "WordTimestamps", "flush_id": 0, "words": []}),
             json.dumps({"type": "Termination"}),
         ]
     )
