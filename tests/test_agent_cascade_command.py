@@ -368,7 +368,7 @@ def test_build_stt_params_reads_config_file(tmp_path):
 
 
 def test_parse_tts_config_parses_pairs():
-    assert _exec._parse_tts_config(("chunk_size_ms=100", "foo=bar")) == {
+    assert _exec._parse_tts_config(("chunk_size_ms=100", "foo=bar"), json_mode=False) == {
         "chunk_size_ms": "100",
         "foo": "bar",
     }
@@ -376,7 +376,7 @@ def test_parse_tts_config_parses_pairs():
 
 def test_parse_tts_config_rejects_malformed_pair():
     with pytest.raises(UsageError, match="expects KEY=VALUE"):
-        _exec._parse_tts_config(("no-equals",))
+        _exec._parse_tts_config(("no-equals",), json_mode=False)
 
 
 @pytest.mark.parametrize(
@@ -390,7 +390,7 @@ def test_parse_tts_config_rejects_malformed_pair():
 )
 def test_parse_tts_config_rejects_reserved_keys(key, hint):
     with pytest.raises(UsageError, match=hint):
-        _exec._parse_tts_config((f"{key}=x",))
+        _exec._parse_tts_config((f"{key}=x",), json_mode=False)
 
 
 def test_run_threads_all_leg_options_into_config_and_params(monkeypatch):

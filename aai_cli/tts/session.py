@@ -55,6 +55,14 @@ _ENCODING = "pcm_s16le"
 # one burst (which the server closes with 3010), yet enough to keep synthesis busy.
 _MAX_IN_FLIGHT = 3
 
+# The word-timings setting rides under its current name, never the earlier
+# ``word_boundaries`` (still accepted as an alias): the server names its word-timings
+# frame and Begin keys after the setting a session sends. The CLI reads none of the
+# timings, so the value only keeps the server's own default of sending them.
+WORD_TIMESTAMPS = "word_timestamps"
+WORD_BOUNDARIES = "word_boundaries"
+_WORD_TIMESTAMPS_DEFAULT = "true"
+
 # Bound on the wait for each protocol frame. The server streams frames continuously
 # while a synthesis is in flight, so a gap this long means it went silent mid-session;
 # without a bound, `assembly speak` would hang forever instead of failing cleanly.
@@ -71,7 +79,9 @@ class SpeakConfig:
     retired the bare ``voice`` parameter (sending it is a 3006 invalid_parameter).
     ``language`` is normalized to the lowercase English name the service takes.
     ``extra`` carries any further query params verbatim (the escape hatch for
-    fields the named ones don't cover); the named fields always win a key clash."""
+    fields the named ones don't cover); the named fields always win a key clash.
+    ``word_timestamps`` is always sent: from ``extra`` when given there (its earlier
+    name ``word_boundaries`` is sent as ``word_timestamps``), else ``true``."""
 
     text: str
     voice: str | None = None
@@ -82,6 +92,7 @@ class SpeakConfig:
     def query_params(self) -> dict[str, str]:
         # extra first so the named fields below override it on a key clash.
         params: dict[str, str] = {str(k): str(v) for k, v in self.extra.items()}
+        word_timestamps = _pop_word_timestamps(params)
         if self.voice is not None:
             params["voice_id"] = voices.voice_id(self.voice)
         if self.language is not None:
@@ -89,7 +100,16 @@ class SpeakConfig:
         if self.sample_rate is not None:
             params["sample_rate"] = str(self.sample_rate)
         params["encoding"] = _ENCODING
+        params[WORD_TIMESTAMPS] = word_timestamps
         return params
+
+
+def _pop_word_timestamps(params: dict[str, str]) -> str:
+    """Take the word-timings setting out of ``params``: ``word_timestamps``, else its
+    earlier name ``word_boundaries``, else the default. Both keys are removed, so the
+    earlier name never reaches the URL."""
+    earlier = params.pop(WORD_BOUNDARIES, _WORD_TIMESTAMPS_DEFAULT)
+    return params.pop(WORD_TIMESTAMPS, earlier)
 
 
 @dataclass(frozen=True)
@@ -264,7 +284,8 @@ def _run_protocol(
             raise APIError(f"TTS error {_error_frame_detail(msg)}")
         elif mtype == "Warning" and on_warning is not None:
             on_warning(str(msg.get("warning", "")))
-        # Other frame types (e.g. WordBoundaries) are ignored, as the protocol requires.
+        # Other frame types (e.g. WordTimestamps, or WordBoundaries from a server that
+        # still answers with the earlier names) are ignored, as the protocol requires.
 
     _await_termination(ws)
     return SpeakResult(bytes(pcm), sample_rate, _pcm_duration_seconds(pcm, sample_rate))

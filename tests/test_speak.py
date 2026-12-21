@@ -225,6 +225,7 @@ def test_voice_and_language_flow_into_config(monkeypatch, fake_synthesize):
         "voice_id": "aai-jane",
         "language": "english",
         "encoding": "pcm_s16le",
+        "word_timestamps": "true",
     }
 
 

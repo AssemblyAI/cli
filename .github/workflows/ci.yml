@@ -25,7 +25,10 @@ concurrency:
 jobs:
   check:
     name: lint + typecheck + tests (py${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    # ubuntu-24.04, not ubuntu-latest: on the 26.04 image sounddevice can't find the
+    # installed PortAudio (its amd64v3 libportaudio2 build), so the mic and agent
+    # command tests exit 1 there.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     # Test both ends of the supported range: 3.12 is the floor (requires-python),
     # 3.13 is what the Homebrew formula ships. fail-fast off so one version's
@@ -245,7 +248,10 @@ jobs:
 
   pre-commit:
     name: pre-commit
-    runs-on: ubuntu-latest
+    # ubuntu-24.04, not ubuntu-latest: on the 26.04 image sounddevice can't find the
+    # installed PortAudio (its amd64v3 libportaudio2 build), so the pytest hook's mic
+    # and agent command tests exit 1 there.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -353,4 +359,4 @@ jobs:
           export PATH="$HOME/.local/bin:$PATH"
           assembly --version
           help_out="$(assembly --help)"
-          echo "$help_out" | grep -q transcribe
+          grep -q transcribe <<<"$help_out"
