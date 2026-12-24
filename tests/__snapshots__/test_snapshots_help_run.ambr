@@ -836,11 +836,18 @@
   │                                              SPEAKER=VOICE for diarized      │
   │                                              input (repeatable, e.g. --voice │
   │                                              A=jane)                         │
-  │ --language             TEXT                  Language of the text: English,  │
-  │                                              Spanish, German, French,        │
-  │                                              Italian, or Portuguese (a name  │
-  │                                              or ISO code). Every built-in    │
-  │                                              voice speaks all six.           │
+  │ --language             TEXT                  Language of the text, as a name │
+  │                                              or a code (Japanese or ja):     │
+  │                                              English, Spanish, German,       │
+  │                                              Italian, Portuguese, French,    │
+  │                                              Afrikaans, Arabic, Cantonese,   │
+  │                                              Catalan, Chinese, Danish,       │
+  │                                              Dutch, Finnish, Hebrew, Hindi,  │
+  │                                              Japanese, Korean, Norwegian,    │
+  │                                              Romanian, Russian, Swedish,     │
+  │                                              Turkish, Urdu, Vietnamese.      │
+  │                                              Every built-in voice speaks all │
+  │                                              of them.                        │
   │                                              [default: English]              │
   │ --sample-rate          INTEGER RANGE [x>=1]  Output sample rate in Hz        │
   │                                              (positive). Server default if   │

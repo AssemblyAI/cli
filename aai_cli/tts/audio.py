@@ -107,8 +107,11 @@ class PcmPlayer:
         try:
             stream = self._factory(sample_rate)
             stream.start()
-        except CLIError:
-            raise  # audio_missing_error() is already user-facing
+        except CLIError as exc:
+            # import_sounddevice() already names what is wrong and what to install;
+            # add the way to get the audio without a sound device.
+            exc.suggestion = f"{exc.suggestion} Or use --out to save a WAV."
+            raise
         except Exception as exc:
             raise _playback_error(exc) from exc
         return stream

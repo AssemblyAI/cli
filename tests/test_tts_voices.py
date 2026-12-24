@@ -28,13 +28,33 @@ def test_builtin_voices_are_the_documented_set():
 
 
 def test_languages_are_the_documented_set():
+    # An independent copy of the documented languages (/docs/tts/voices#languages).
     assert voices.LANGUAGES == {
-        "de": "german",
         "en": "english",
         "es": "spanish",
-        "fr": "french",
+        "de": "german",
         "it": "italian",
         "pt": "portuguese",
+        "fr": "french",
+        "af": "afrikaans",
+        "ar": "arabic",
+        "yue": "cantonese",
+        "ca": "catalan",
+        "zh": "chinese",
+        "da": "danish",
+        "nl": "dutch",
+        "fi": "finnish",
+        "he": "hebrew",
+        "hi": "hindi",
+        "ja": "japanese",
+        "ko": "korean",
+        "no": "norwegian",
+        "ro": "romanian",
+        "ru": "russian",
+        "sv": "swedish",
+        "tr": "turkish",
+        "ur": "urdu",
+        "vi": "vietnamese",
     }
 
 
@@ -53,8 +73,10 @@ def test_defaults_are_builtin_voices():
         ("english", "en"),
         ("Portuguese", "pt"),
         (None, None),  # no language requested
+        ("ja", "ja"),
+        ("Cantonese", "yue"),
         ("Klingon", None),  # a language the service doesn't speak
-        ("ja", None),
+        ("pl", None),
     ],
 )
 def test_language_code(value, expected):
@@ -68,7 +90,11 @@ def test_language_code(value, expected):
         ("German", "german"),  # names are lowercased
         (" FR ", "french"),
         ("english", "english"),
-        ("Japanese", "japanese"),  # unsupported: passes through for the server to refuse
+        ("ja", "japanese"),
+        ("yue", "cantonese"),
+        ("Japanese", "japanese"),
+        ("Polish", "polish"),  # unsupported: passes through for the server to refuse
+        ("PL", "pl"),
     ],
 )
 def test_language_param(value, expected):

@@ -68,22 +68,31 @@ def test_language_names_map_codes_to_names():
     # An independent copy of the expected table: a silently edited entry in the
     # shipped map must fail here, not just round-trip through itself.
     assert dub_exec.LANGUAGE_NAMES == {
-        "ar": "Arabic",
-        "de": "German",
         "en": "English",
         "es": "Spanish",
-        "fr": "French",
-        "hi": "Hindi",
+        "de": "German",
         "it": "Italian",
+        "pt": "Portuguese",
+        "fr": "French",
+        "af": "Afrikaans",
+        "ar": "Arabic",
+        "yue": "Cantonese",
+        "ca": "Catalan",
+        "zh": "Chinese",
+        "da": "Danish",
+        "nl": "Dutch",
+        "fi": "Finnish",
+        "he": "Hebrew",
+        "hi": "Hindi",
         "ja": "Japanese",
         "ko": "Korean",
-        "nl": "Dutch",
-        "pl": "Polish",
-        "pt": "Portuguese",
+        "no": "Norwegian",
+        "ro": "Romanian",
         "ru": "Russian",
+        "sv": "Swedish",
         "tr": "Turkish",
+        "ur": "Urdu",
         "vi": "Vietnamese",
-        "zh": "Chinese",
     }
 
 
@@ -92,6 +101,8 @@ def test_language_names_map_codes_to_names():
     [
         ("de", "German"),
         (" DE ", "German"),  # codes are trimmed and case-insensitive
+        ("sv", "Swedish"),
+        ("yue", "Cantonese"),
         ("German", "German"),  # a full name passes through
         (" Klingon ", "Klingon"),  # unlisted languages pass through, trimmed
     ],
