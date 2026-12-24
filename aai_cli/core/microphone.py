@@ -50,6 +50,14 @@ class _SoundDeviceModule(Protocol):
         """Describe an audio device (or the default one for `kind`)."""
 
 
+# How to install the PortAudio system library. sounddevice's Linux package doesn't
+# bundle it, so it can be missing there although the Python package is installed.
+PORTAUDIO_INSTALL_HINT = (
+    "Install PortAudio (Debian/Ubuntu: sudo apt-get install libportaudio2; "
+    "Fedora: sudo dnf install portaudio; macOS: brew install portaudio)."
+)
+
+
 def audio_missing_error() -> CLIError:
     """The shared 'sounddevice can't be imported' error for mic and speaker paths."""
     return CLIError(
@@ -57,6 +65,16 @@ def audio_missing_error() -> CLIError:
         error_type="mic_missing",
         exit_code=2,
         suggestion="Reinstall it: pip install --force-reinstall sounddevice",
+    )
+
+
+def portaudio_missing_error(exc: OSError) -> CLIError:
+    """The shared error for a sounddevice that can't load the PortAudio library."""
+    return CLIError(
+        f"Audio support is unavailable: {exc}",
+        error_type="mic_missing",
+        exit_code=2,
+        suggestion=PORTAUDIO_INSTALL_HINT,
     )
 
 
@@ -97,16 +115,20 @@ def _install_shutdown_interrupt_guard() -> None:
 
 
 def import_sounddevice() -> ModuleType:
-    """Import sounddevice lazily, mapping an ImportError to ``audio_missing_error``.
+    """Import sounddevice lazily, mapping a failed import to an actionable error.
 
     The one import-and-fail path for every audio device opener (mic capture,
-    TTS playback, the agent's duplex stream), so a broken sounddevice install
-    yields the same actionable error no matter which command hit it first.
+    TTS playback, the agent's duplex stream), so a broken audio install yields
+    the same error no matter which command hit it first: ``audio_missing_error``
+    when the Python package is missing, ``portaudio_missing_error`` when the
+    package can't load the PortAudio library (its import raises an OSError).
     """
     try:
         import sounddevice
     except ImportError as exc:
         raise audio_missing_error() from exc
+    except OSError as exc:
+        raise portaudio_missing_error(exc) from exc
     _install_shutdown_interrupt_guard()
     module: ModuleType = sounddevice
     return module

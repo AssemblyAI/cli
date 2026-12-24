@@ -19,6 +19,7 @@ from rich.markup import escape
 from aai_cli.app import coding_agent
 from aai_cli.core import client, config, environments
 from aai_cli.core.errors import CLIError, NotAuthenticated
+from aai_cli.core.microphone import PORTAUDIO_INSTALL_HINT
 from aai_cli.ui import output, theme
 
 
@@ -192,10 +193,7 @@ def check_audio() -> Check:
             "audio",
             "warn",
             f"audio system unavailable: {exc}",
-            fix=(
-                "Install PortAudio (Debian/Ubuntu: sudo apt-get install libportaudio2; "
-                "Fedora: sudo dnf install portaudio; macOS: brew install portaudio)."
-            ),
+            fix=PORTAUDIO_INSTALL_HINT,
             affects=affects,
         )
     if inputs == 0:

@@ -436,6 +436,38 @@ def test_import_sounddevice_installs_shutdown_guard(monkeypatch):
     assert registered == [_ignore_interrupt_during_shutdown]
 
 
+@pytest.mark.parametrize(
+    "open_audio",
+    [
+        pytest.param(import_sounddevice, id="any-audio-opener"),
+        pytest.param(MicrophoneSource, id="stream-microphone"),
+        pytest.param(lambda: MicrophoneSource(target_rate=24000), id="agent-microphone"),
+    ],
+)
+def test_missing_portaudio_library_names_the_system_package(monkeypatch, tmp_path, open_audio):
+    # GIVEN sounddevice is installed but the PortAudio library is not
+    (tmp_path / "sounddevice.py").write_text('raise OSError("PortAudio library not found")\n')
+    monkeypatch.syspath_prepend(tmp_path)
+    monkeypatch.delitem(sys.modules, "sounddevice", raising=False)
+    registered = []
+    monkeypatch.setattr(microphone, "_shutdown_interrupt_guard_installed", False)
+    monkeypatch.setattr(microphone.atexit, "register", lambda fn: registered.append(fn))
+
+    # WHEN a command opens an audio device
+    with pytest.raises(CLIError) as exc:
+        open_audio()
+
+    # THEN the error names the library and the package to install
+    assert exc.value.message == "Audio support is unavailable: PortAudio library not found"
+    assert exc.value.error_type == "mic_missing"
+    assert exc.value.exit_code == 2
+    assert exc.value.suggestion == (
+        "Install PortAudio (Debian/Ubuntu: sudo apt-get install libportaudio2; "
+        "Fedora: sudo dnf install portaudio; macOS: brew install portaudio)."
+    )
+    assert registered == []
+
+
 def test_import_sounddevice_missing_does_not_register_guard(monkeypatch):
     # A broken install raises before the guard is reached, so nothing is registered.
     registered = []
