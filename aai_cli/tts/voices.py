@@ -32,20 +32,45 @@ VOICES: tuple[str, ...] = (
     "vera",
 )
 
-# The languages the service speaks, keyed by ISO 639-1 code. The `language` connect
-# parameter takes the lowercase English name, not the code.
+# The languages the service speaks on its default model, keyed by the code the docs
+# give each one (/docs/tts/voices#languages): ISO 639-1, except Cantonese's `yue`. The
+# `language` connect parameter takes the lowercase English name, not the code.
 LANGUAGES: dict[str, str] = {
-    "de": "german",
     "en": "english",
     "es": "spanish",
-    "fr": "french",
+    "de": "german",
     "it": "italian",
     "pt": "portuguese",
+    "fr": "french",
+    "af": "afrikaans",
+    "ar": "arabic",
+    "yue": "cantonese",
+    "ca": "catalan",
+    "zh": "chinese",
+    "da": "danish",
+    "nl": "dutch",
+    "fi": "finnish",
+    "he": "hebrew",
+    "hi": "hindi",
+    "ja": "japanese",
+    "ko": "korean",
+    "no": "norwegian",
+    "ro": "romanian",
+    "ru": "russian",
+    "sv": "swedish",
+    "tr": "turkish",
+    "ur": "urdu",
+    "vi": "vietnamese",
 }
+
+# The same names as they read in help text and prompts: `japanese` -> `Japanese`.
+LANGUAGE_TITLES: dict[str, str] = {code: name.title() for code, name in LANGUAGES.items()}
 
 _NAME_TO_CODE = {name: code for code, name in LANGUAGES.items()}
 
-# The voice used when none is chosen (the service's own default, too).
+# The voice the CLI names when none is chosen, in every language. It is not the
+# service's own default, which depends on the language: a session without a `voice_id`
+# speaks English with `aai-montgomery` (/docs/tts/voices#the-default-voice).
 DEFAULT_VOICE = "jane"
 
 # A curated subset that keeps multi-speaker output varied; any language.
@@ -66,7 +91,7 @@ def voice_name(voice: str) -> str:
 
 
 def language_code(language: str | None) -> str | None:
-    """Normalize a language value (ISO code or name, any case) to its code, or
+    """Normalize a language value (code or name, any case) to its code, or
     None when the service doesn't speak it."""
     if language is None:
         return None

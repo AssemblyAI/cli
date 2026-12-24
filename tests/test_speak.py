@@ -229,6 +229,17 @@ def test_voice_and_language_flow_into_config(monkeypatch, fake_synthesize):
     }
 
 
+@pytest.mark.parametrize("language", ["ja", "JA", "Japanese"])
+def test_language_reaches_the_service_by_name(fake_synthesize, language):
+    # GIVEN the service takes a language's lowercase English name and refuses its code
+    # WHEN the language is given as a code or as a name
+    result = runner.invoke(app, ["--sandbox", "speak", "こんにちは", "--language", language])
+
+    # THEN the session asks for the name
+    assert result.exit_code == 0
+    assert fake_synthesize["cfg"].query_params()["language"] == "japanese"
+
+
 def test_default_voice_is_jane_in_every_language(monkeypatch, fake_synthesize):
     # Every built-in voice speaks every language: --language only sets the language.
     monkeypatch.setattr("aai_cli.commands.speak._exec.audio.play_pcm", lambda *a, **k: None)

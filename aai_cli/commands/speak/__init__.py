@@ -8,6 +8,7 @@ from aai_cli import command_registry, help_panels, options
 from aai_cli.app.context import run_with_options
 from aai_cli.commands.speak import _exec as speak_exec
 from aai_cli.commands.speak._exec import DEFAULT_LANGUAGE
+from aai_cli.tts import voices
 from aai_cli.ui.help_text import examples_epilog
 
 app = typer.Typer()
@@ -66,8 +67,9 @@ def speak(
     language: str = typer.Option(
         DEFAULT_LANGUAGE,
         "--language",
-        help="Language of the text: English, Spanish, German, French, Italian, or "
-        "Portuguese (a name or ISO code). Every built-in voice speaks all six.",
+        help="Language of the text, as a name or a code (Japanese or ja): "
+        f"{', '.join(voices.LANGUAGE_TITLES.values())}. "
+        "Every built-in voice speaks all of them.",
     ),
     sample_rate: int | None = typer.Option(
         None,

@@ -31,31 +31,13 @@ from aai_cli.app.context import AppState
 from aai_cli.commands.dub import _pipeline as pipeline
 from aai_cli.core import youtube
 from aai_cli.core.errors import UsageError, mutually_exclusive
-from aai_cli.tts import audio, dialogue, session
+from aai_cli.tts import audio, dialogue, session, voices
 from aai_cli.ui import output
 
-# ISO-639-1 codes accepted by --lang, mapped to the language *name* both the
-# translation prompt and the streaming-TTS `language` param expect. A value not
-# listed passes through as typed, so a full name ("German") — or an unlisted
-# language the gateway can translate to — still works.
-LANGUAGE_NAMES = {
-    "ar": "Arabic",
-    "de": "German",
-    "en": "English",
-    "es": "Spanish",
-    "fr": "French",
-    "hi": "Hindi",
-    "it": "Italian",
-    "ja": "Japanese",
-    "ko": "Korean",
-    "nl": "Dutch",
-    "pl": "Polish",
-    "pt": "Portuguese",
-    "ru": "Russian",
-    "tr": "Turkish",
-    "vi": "Vietnamese",
-    "zh": "Chinese",
-}
+# The codes accepted by --lang, mapped to the language *name* both the translation
+# prompt and the streaming-TTS `language` param expect: the languages streaming TTS
+# speaks. A value not listed passes through as typed, so a full name ("German") works.
+LANGUAGE_NAMES = voices.LANGUAGE_TITLES
 
 
 @dataclass(frozen=True)
@@ -80,8 +62,8 @@ class DubOptions:
 
 
 def resolve_language(value: str) -> str:
-    """The target language name: an ISO code maps to its name, anything else
-    passes through as typed (the gateway accepts more languages than the map)."""
+    """The target language name: a listed code maps to its name, anything else
+    passes through as typed."""
     cleaned = value.strip()
     if not cleaned:
         raise UsageError(
