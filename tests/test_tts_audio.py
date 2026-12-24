@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from aai_cli.core.errors import CLIError
-from aai_cli.core.microphone import audio_missing_error
+from aai_cli.core.microphone import audio_missing_error, portaudio_missing_error
 from aai_cli.tts import audio
 
 
@@ -130,15 +130,31 @@ def test_play_pcm_wraps_device_failure_in_cli_error():
     assert excinfo.value.exit_code == 1
 
 
-def test_play_pcm_reraises_cli_error_unchanged(monkeypatch: pytest.MonkeyPatch):
-    # A CLIError from the factory (e.g. audio_missing_error) is already user-facing,
-    # so it must propagate as-is, NOT get re-wrapped in "Could not play audio".
-    def _missing(_rate: int):
-        raise audio_missing_error()
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(audio_missing_error(), id="no-sounddevice-package"),
+        pytest.param(
+            portaudio_missing_error(OSError("PortAudio library not found")),
+            id="no-portaudio-library",
+        ),
+    ],
+)
+def test_play_pcm_adds_the_out_option_to_a_missing_audio_error(error: CLIError):
+    # GIVEN the audio import fails with an error that says what to install
+    message, install_hint = error.message, error.suggestion
 
+    def _missing(_rate: int):
+        raise error
+
+    # WHEN audio is played
     with pytest.raises(CLIError) as excinfo:
         audio.play_pcm(b"\x01\x02", 16000, stream_factory=_missing)
-    assert "Could not play audio" not in excinfo.value.message
+
+    # THEN the error keeps its message and install hint, and also names --out, which
+    # needs no sound device
+    assert excinfo.value.message == message
+    assert excinfo.value.suggestion == f"{install_hint} Or use --out to save a WAV."
 
 
 def test_pcm_player_opens_device_once_and_drains_on_exit():
