@@ -7,7 +7,6 @@ import typer
 from aai_cli import command_registry, help_panels, options
 from aai_cli.app.context import run_with_options
 from aai_cli.commands.speak import _exec as speak_exec
-from aai_cli.commands.speak._exec import DEFAULT_LANGUAGE
 from aai_cli.tts import voices
 from aai_cli.ui.help_text import examples_epilog
 
@@ -64,12 +63,12 @@ def speak(
         help="Voice (e.g. jane, michael, mary; see --list-voices), or SPEAKER=VOICE "
         "for diarized input (repeatable, e.g. --voice A=jane)",
     ),
-    language: str = typer.Option(
-        DEFAULT_LANGUAGE,
+    language: str | None = typer.Option(
+        None,
         "--language",
         help="Language of the text, as a name or a code (Japanese or ja): "
         f"{', '.join(voices.LANGUAGE_TITLES.values())}. "
-        "Every built-in voice speaks all of them.",
+        "Every built-in voice speaks all of them. Default: the voice's own language.",
     ),
     sample_rate: int | None = typer.Option(
         None,

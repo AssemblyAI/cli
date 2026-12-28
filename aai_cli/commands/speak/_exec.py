@@ -17,10 +17,6 @@ from aai_cli.core.errors import UsageError, mutually_exclusive
 from aai_cli.tts import audio, dialogue, session, voices
 from aai_cli.ui import output
 
-# The streaming-TTS service defaults to English, so the CLI does the same. Every
-# built-in voice speaks every language, so --language never changes the voice.
-DEFAULT_LANGUAGE = "English"
-
 
 @dataclass(frozen=True)
 class SpeakOptions:
@@ -30,7 +26,7 @@ class SpeakOptions:
     text: str | None
     url: str | None
     voice: list[str]
-    language: str
+    language: str | None  # None: the service uses the voice's own language
     sample_rate: int | None
     out: Path | None
 

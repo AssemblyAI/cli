@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from aai_cli.tts import text
 
 
@@ -50,3 +52,46 @@ def test_chunk_text_every_chunk_within_budget_for_a_long_paragraph():
     # No text is lost (and none is duplicated by overlap): rejoining the chunks recovers
     # every word in order.
     assert out and " ".join(out).split() == para.split()
+
+
+@pytest.mark.parametrize(
+    ("written", "max_chars", "expected"),
+    [
+        pytest.param(
+            "今日は晴れです。明日は雨です。",
+            10,
+            ["今日は晴れです。", "明日は雨です。"],
+            id="full-stop",
+        ),
+        pytest.param(
+            "今天很好！你要去吗？好。", 6, ["今天很好！", "你要去吗？", "好。"], id="marks"
+        ),
+        pytest.param(
+            "明日は雨なので、傘を持って行きます",
+            12,
+            ["明日は雨なので、", "傘を持って行きます"],
+            id="comma",
+        ),
+        pytest.param("因为下雨，我们不去了", 8, ["因为下雨，", "我们不去了"], id="chinese-comma"),
+        pytest.param(
+            "一つ、二つ。三つ、四つ。",
+            8,
+            ["一つ、二つ。", "三つ、四つ。"],
+            id="sentence-before-comma",
+        ),
+        pytest.param(
+            "最初の段落、です\n次の段落、です",
+            9,
+            ["最初の段落、です", "次の段落、です"],
+            id="line-before-comma",
+        ),
+        pytest.param(
+            "AI Labの発表、API の話", 10, ["AI Labの発表、", "API の話"], id="comma-before-space"
+        ),
+    ],
+)
+def test_chunk_text_breaks_japanese_and_chinese_at_their_marks(written, max_chars, expected):
+    # GIVEN text without a space after its sentences or between its words
+    # WHEN it is over the budget
+    # THEN it is cut at a full-width mark, never inside a word
+    assert text.chunk_text(written, max_chars=max_chars) == expected

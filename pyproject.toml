@@ -357,6 +357,9 @@ select = ["E", "F", "I", "UP", "B", "BLE", "C4", "SIM", "RET", "PTH", "ARG", "S"
           "PGH", "ERA", "TRY", "TD", "FIX", "A", "N", "FBT", "PL", "C90", "T20", "PT",
           "PIE", "PERF", "TCH", "ASYNC", "LOG", "G", "DTZ", "FLY", "ICN", "SLOT", "ISC",
           "TID", "T10"]
+# Japanese and Chinese punctuation that looks like ASCII (RUF001 to RUF003): the text
+# splitters for speech, and their tests, mean exactly these characters.
+allowed-confusables = ["！", "？", "，", "；", "）", "’"]
 # E501: line length is owned by the formatter.
 # B008: Typer uses function calls (typer.Option/Argument) as parameter defaults.
 # S603/S607: we intentionally shell out to `claude`/`npx` with controlled args.
