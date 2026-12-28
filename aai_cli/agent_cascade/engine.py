@@ -422,11 +422,11 @@ class CascadeSession:
             spoken.append(chunk)
         return True
 
-    def _feed(self, pcm: bytes) -> None:
-        """Enqueue one synthesized PCM frame, unless a barge-in has already landed (then the
-        remaining frames of the in-flight clause are dropped)."""
-        if not self._stop.is_set():
+    def _feed(self, pcm: bytes) -> bool:
+        """Enqueue one synthesized PCM frame; False once a barge-in has landed (drop the rest)."""
+        if wanted := not self._stop.is_set():
             self.player.enqueue(pcm)
+        return wanted
 
     def _record_spoken(self, spoken: list[str]) -> None:
         """Append what was actually spoken to the history (kept alternating after a barge-in).
@@ -455,9 +455,10 @@ class CascadeSession:
         output.error_console.print(f"[aai.warn]agent-cascade:[/aai.warn] {exc.message}")
 
     def shutdown(self) -> None:
-        """Stop and join any in-flight reply worker (run on every exit path)."""
+        """Stop and join any in-flight reply worker, then close the legs (on every exit path)."""
         self._stop.set()
         self._join_reply()
+        self.deps.close()
 
 
 def run_cascade(

@@ -131,15 +131,19 @@ def test_generate_reply_stop_during_a_clause_drops_it_from_the_record():
     # A barge-in lands *while* "Two." is synthesizing: its audio is flushed and the clause is NOT
     # recorded as spoken (the user never heard it whole), so only the finished "One." survives —
     # the post-synthesis stop check is what keeps the half-spoken clause out of the history.
+    wanted = {}
+
     def synth(text, sink):
         if text == "Two.":
             session._stop.set()  # barge-in mid-clause: its frames are dropped by _feed
-        sink(text.encode())
+        wanted[text] = sink(text.encode())
 
     session, renderer, player = make_session(stream_reply=_deltas("One. Two. Three."))
     session.deps.synthesize = synth
     session._generate_reply()
     assert player.enqueued == [b"One."]  # Two.'s frames are dropped once the stop lands
+    # The sink's answer tells the TTS leg to go on with "One." and to cancel the rest of "Two."
+    assert (wanted["One."], wanted["Two."]) == (True, False)
     assert session.history[-1] == {"role": "assistant", "content": "One."}
     assert ("reply_done", True) in renderer.calls
 

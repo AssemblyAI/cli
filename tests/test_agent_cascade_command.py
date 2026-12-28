@@ -477,22 +477,3 @@ def test_deps_real_stream_reply_is_built_by_the_deepagents_brain(monkeypatch):
     deps = CascadeDeps.real("k", cfg, audio=[], stt_params=_stt_params())
     events = list(deps.stream_reply([{"role": "user", "content": "hi"}]))
     assert [e.text for e in events if isinstance(e, SpeechDelta)] == ["reply to hi"]
-
-
-def test_deps_real_synthesize_streams_frames_and_threads_voice(monkeypatch):
-    captured = {}
-
-    def fake_synth(api_key, spec, *, on_audio):
-        captured["voice"] = spec.voice
-        captured["sample_rate"] = spec.sample_rate
-        on_audio(b"AUDIO", spec.sample_rate or 0)
-        return _io.tts_session.SpeakResult(b"AUDIO", spec.sample_rate or 0, 0.0)
-
-    monkeypatch.setattr(_io.tts_session, "synthesize", fake_synth)
-    cfg = CascadeConfig(voice="luna")
-    deps = CascadeDeps.real("k", cfg, audio=[], stt_params=_stt_params())
-    frames = []
-    deps.synthesize("say this", frames.append)
-    assert frames == [b"AUDIO"]
-    assert captured["voice"] == "luna"
-    assert captured["sample_rate"] == 24000  # TTS always synthesizes at the live player's rate

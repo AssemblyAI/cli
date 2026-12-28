@@ -5,8 +5,9 @@ import binascii
 import collections
 import contextlib
 import json
+import time
 from abc import abstractmethod
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field
 from typing import Protocol
 from urllib.parse import urlencode
@@ -16,6 +17,14 @@ from aai_cli.core import ws as wsutil
 from aai_cli.core.errors import APIError, CLIError
 from aai_cli.streaming import diagnostics
 from aai_cli.tts import audio, text, voices
+
+
+class SessionLimitError(APIError):
+    """No more new sessions this minute; ``retry_after`` is the wait the service names, in s."""
+
+    def __init__(self, message: str, *, retry_after: float) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
 
 
 class _WebSocket(Protocol):
@@ -67,6 +76,9 @@ _WORD_TIMESTAMPS_DEFAULT = "true"
 # while a synthesis is in flight, so a gap this long means it went silent mid-session;
 # without a bound, `assembly speak` would hang forever instead of failing cleanly.
 _RECV_TIMEOUT_SECONDS = 60.0
+
+# The Error frame's code when the account has opened too many sessions in the last minute.
+_TOO_MANY_SESSIONS = 3009
 
 
 @dataclass(frozen=True)
@@ -151,7 +163,7 @@ def _pcm_duration_seconds(pcm: bytes | bytearray, sample_rate: int) -> float:
     return len(pcm) / 2 / sample_rate
 
 
-def _decode_audio_frame(msg: dict[str, object]) -> bytes:
+def decode_audio_frame(msg: dict[str, object]) -> bytes:
     """The PCM payload of an Audio frame, with a malformed frame (missing or
     undecodable ``audio``) mapped to an APIError that names the defect — not a
     bare KeyError/binascii.Error that surfaces as a cryptic "TTS session failed"."""
@@ -164,19 +176,6 @@ def _decode_audio_frame(msg: dict[str, object]) -> bytes:
         return base64.b64decode(encoded, validate=True)
     except (binascii.Error, ValueError) as exc:
         raise APIError(f"TTS service sent an Audio frame that is not valid base64: {exc}") from exc
-
-
-def _consume_audio_frame(
-    msg: dict[str, object],
-    pcm: bytearray,
-    sample_rate: int,
-    on_audio: Callable[[bytes, int], None] | None,
-) -> None:
-    """Append one Audio frame's PCM and stream it to ``on_audio``."""
-    chunk = _decode_audio_frame(msg)
-    pcm.extend(chunk)
-    if on_audio is not None:
-        on_audio(chunk, sample_rate)
 
 
 def _error_frame_detail(msg: dict[str, object]) -> str:
@@ -224,85 +223,112 @@ def _begin_sample_rate(ws: _WebSocket) -> int:
         # The server refused the session and put the reason in the frame — surface it
         # (e.g. a rejected key or an unknown voice_id), rather than discarding it
         # behind a generic "got 'Error'".
-        raise APIError(f"TTS service rejected the session {_error_frame_detail(begin)}")
+        message = f"TTS service rejected the session {_error_frame_detail(begin)}"
+        retry_after = begin.get("retry_after_seconds")
+        if begin.get("error_code") == _TOO_MANY_SESSIONS and retry_after:
+            raise SessionLimitError(message, retry_after=retry_after)
+        raise APIError(message)
     if begin_type != "Begin":
         raise APIError(f"TTS service did not start the session (got {begin_type!r}).")
     return int(begin.get("configuration", {}).get("sample_rate", _DEFAULT_SAMPLE_RATE))
 
 
-def _send_request(ws: _WebSocket, text: str) -> None:
-    """One request: the text, concluded by a Flush (which earns exactly one FlushDone)."""
-    ws.send(json.dumps({"type": "Generate", "text": text}))
-    ws.send(json.dumps({"type": "Flush"}))
+@dataclass(frozen=True)
+class OpenSession:
+    """A session that has begun: its socket, and the sample rate its Begin reported."""
 
+    ws: _WebSocket
+    sample_rate: int
 
-def _await_termination(ws: _WebSocket) -> None:
-    """End the session the documented way: Terminate, then read up to Termination."""
-    ws.send(json.dumps({"type": "Terminate"}))
-    while True:
-        msg = json.loads(_recv_raw(ws))
-        mtype = msg.get("type")
-        if mtype == "Termination":
-            return
-        if mtype == "Error":
+    def send(self, kind: str, **fields: str) -> None:
+        """Send one client frame."""
+        self.ws.send(json.dumps({"type": kind, **fields}))
+
+    def request(self, text: str) -> None:
+        """One request: the text, concluded by a Flush (which earns exactly one FlushDone)."""
+        self.send("Generate", text=text)
+        self.send("Flush")
+
+    def next_frame(self) -> dict[str, object]:
+        """The next server frame. An Error frame, which ends the session, is raised."""
+        msg: dict[str, object] = json.loads(_recv_raw(self.ws))
+        if msg.get("type") == "Error":
             raise APIError(f"TTS error {_error_frame_detail(msg)}")
+        return msg
+
+    def close(self) -> None:
+        """Close the socket, whatever state it is in."""
+        with contextlib.suppress(Exception):
+            self.ws.close()
+
+
+@contextlib.contextmanager
+def clean_errors() -> Generator[None]:
+    """Map a failure in the middle of a session to a clean CLIError (a rejected key -> exit 4)."""
+    try:
+        yield
+    except (CLIError, KeyboardInterrupt, BrokenPipeError):
+        raise  # clean CLI errors, Ctrl-C, and a closed pipe are handled upstream
+    except Exception as exc:
+        raise wsutil.auth_or_api_error(exc, "TTS session failed") from exc
+
+
+def _await_termination(opened: OpenSession) -> None:
+    """End the session the documented way: Terminate, then read up to Termination."""
+    opened.send("Terminate")
+    while opened.next_frame().get("type") != "Termination":
+        pass
 
 
 def _run_protocol(
-    ws: _WebSocket,
+    opened: OpenSession,
     texts: list[str],
     on_warning: Callable[[str], None] | None,
     on_audio: Callable[[bytes, int], None] | None,
-) -> SpeakResult:
+) -> list[bytes]:
     """Speak ``texts`` as consecutive requests on one session, then terminate it.
 
     Requests go out at most ``_MAX_IN_FLIGHT`` ahead of their FlushDone (the next
     is sent as each one completes), which is the docs' multi-request pattern. Each
     decoded Audio chunk is handed to ``on_audio(chunk, sample_rate)`` (when given)
-    as it arrives, so a caller can play it immediately; the full PCM is still
-    accumulated and returned."""
-    sample_rate = _begin_sample_rate(ws)
+    as it arrives, so a caller can play it immediately; the PCM of each text is still
+    accumulated and returned, in order."""
     pending = collections.deque(texts)
     in_flight = 0
     while pending and in_flight < _MAX_IN_FLIGHT:
-        _send_request(ws, pending.popleft())
+        opened.request(pending.popleft())
         in_flight += 1
 
+    done: list[bytes] = []
     pcm = bytearray()
     while in_flight:
-        msg = json.loads(_recv_raw(ws))
+        msg = opened.next_frame()
         mtype = msg.get("type")
         if mtype == "Audio":
-            _consume_audio_frame(msg, pcm, sample_rate, on_audio)
+            chunk = decode_audio_frame(msg)
+            pcm.extend(chunk)
+            if on_audio is not None:
+                on_audio(chunk, opened.sample_rate)
         elif mtype == "FlushDone":
             # Exactly one per Flush, in order: every byte of that request is delivered.
             in_flight -= 1
+            done.append(bytes(pcm))
+            pcm.clear()
             if pending:
-                _send_request(ws, pending.popleft())
+                opened.request(pending.popleft())
                 in_flight += 1
-        elif mtype == "Error":
-            raise APIError(f"TTS error {_error_frame_detail(msg)}")
         elif mtype == "Warning" and on_warning is not None:
             on_warning(str(msg.get("warning", "")))
         # Other frame types (e.g. WordTimestamps, or WordBoundaries from a server that
         # still answers with the earlier names) are ignored, as the protocol requires.
 
-    _await_termination(ws)
-    return SpeakResult(bytes(pcm), sample_rate, _pcm_duration_seconds(pcm, sample_rate))
+    _await_termination(opened)
+    return done
 
 
-def _synthesize_texts(
-    api_key: str,
-    config: SpeakConfig,
-    texts: list[str],
-    *,
-    connect: _Connect | None,
-    on_warning: Callable[[str], None] | None,
-    on_audio: Callable[[bytes, int], None] | None,
-) -> SpeakResult:
-    """Open one streaming-TTS session configured by ``config`` and speak ``texts``
-    on it as consecutive requests. Connect/session failures map to a clean CLIError
-    (a rejected key -> exit 4)."""
+def open_session(api_key: str, config: SpeakConfig, connect: _Connect | None) -> OpenSession:
+    """Open a streaming-TTS session configured by ``config`` and read its Begin.
+    Connect/session failures map to a clean CLIError (a rejected key -> exit 4)."""
     wsutil.silence_websockets_logging()
     if connect is None:
         connect = _default_connect
@@ -327,14 +353,41 @@ def _synthesize_texts(
         ping_timeout=None,
     )
     try:
-        return _run_protocol(ws, texts, on_warning, on_audio)
-    except (CLIError, KeyboardInterrupt, BrokenPipeError):
-        raise  # clean CLI errors, Ctrl-C, and a closed pipe are handled upstream
-    except Exception as exc:
-        raise wsutil.auth_or_api_error(exc, "TTS session failed") from exc
-    finally:
+        with clean_errors():
+            return OpenSession(ws, _begin_sample_rate(ws))
+    except BaseException:
         with contextlib.suppress(Exception):
             ws.close()
+        raise
+
+
+def _synthesize_texts(
+    api_key: str,
+    config: SpeakConfig,
+    texts: list[str],
+    *,
+    connect: _Connect | None,
+    on_warning: Callable[[str], None] | None,
+    on_audio: Callable[[bytes, int], None] | None,
+) -> tuple[list[bytes], int]:
+    """Speak ``texts`` as consecutive requests on one session: the PCM of each, plus the
+    sample rate. Out of new sessions for this minute, it waits once, as long as told."""
+    try:
+        opened = open_session(api_key, config, connect)
+    except SessionLimitError as exc:
+        if on_warning is not None:
+            on_warning(f"Too many new speech sessions; continuing in {exc.retry_after:g} s.")
+        time.sleep(exc.retry_after)
+        opened = open_session(api_key, config, connect)
+    try:
+        with clean_errors():
+            return _run_protocol(opened, texts, on_warning, on_audio), opened.sample_rate
+    finally:
+        opened.close()
+
+
+def _result(pcm: bytes, sample_rate: int) -> SpeakResult:
+    return SpeakResult(pcm, sample_rate, _pcm_duration_seconds(pcm, sample_rate))
 
 
 def synthesize(
@@ -351,9 +404,10 @@ def synthesize(
     ``on_audio(chunk, sample_rate)``, when given, receives each PCM chunk as it
     arrives (for incremental playback); the full PCM is still returned regardless.
     """
-    return _synthesize_texts(
+    spoken, rate = _synthesize_texts(
         api_key, config, [config.text], connect=connect, on_warning=on_warning, on_audio=on_audio
     )
+    return _result(b"".join(spoken), rate)
 
 
 def synthesize_chunked(
@@ -378,14 +432,47 @@ def synthesize_chunked(
     if not chunks:
         # Nothing to speak: no session at all, rather than one that synthesizes nothing.
         return SpeakResult(b"", _DEFAULT_SAMPLE_RATE, 0.0)
-    return _synthesize_texts(
-        api_key,
-        config,
-        chunks,
-        connect=connect,
-        on_warning=on_warning,
-        on_audio=on_audio,
+    spoken, rate = _synthesize_texts(
+        api_key, config, chunks, connect=connect, on_warning=on_warning, on_audio=on_audio
     )
+    return _result(b"".join(spoken), rate)
+
+
+def synthesize_turns(
+    api_key: str,
+    segments: list[tuple[str, str]],
+    *,
+    language: str | None = None,
+    sample_rate: int | None = None,
+    connect: _Connect | None = None,
+    on_warning: Callable[[str], None] | None = None,
+) -> tuple[list[bytes], int]:
+    """The PCM of each ``(voice, text)`` turn, in order, plus the sample rate.
+
+    The voice is fixed at connect time, so each voice speaks all its turns on one session, in
+    chunks like any long text. A session per turn would run into the per-account new-session
+    limit (3009). A caller places the turns by sample position, so all must share one rate.
+    """
+    turns = [b""] * len(segments)
+    rates: set[int] = set()
+    for voice in dict.fromkeys(voice for voice, _ in segments):
+        chunks = [
+            (index, chunk)
+            for index, (turn_voice, turn) in enumerate(segments)
+            if turn_voice == voice
+            for chunk in text.chunk_text(turn)
+        ]
+        config = SpeakConfig(text="", voice=voice, language=language, sample_rate=sample_rate)
+        texts = [chunk for _, chunk in chunks]
+        spoken, rate = _synthesize_texts(
+            api_key, config, texts, connect=connect, on_warning=on_warning, on_audio=None
+        )
+        rates.add(rate)
+        for (index, _), pcm in zip(chunks, spoken, strict=True):  # pragma: no mutate -- 1 per chunk
+            turns[index] += pcm
+    if len(rates) > 1:
+        raise APIError(f"TTS service returned mixed sample rates ({sorted(rates)}).")
+    return turns, next(iter(rates), _DEFAULT_SAMPLE_RATE)
 
 
 def synthesize_dialogue(
@@ -397,21 +484,14 @@ def synthesize_dialogue(
     connect: _Connect | None = None,
     on_warning: Callable[[str], None] | None = None,
 ) -> SpeakResult:
-    """Synthesize each ``(voice, text)`` segment and concatenate the PCM.
-
-    Each segment opens its own connection (the voice is fixed at connect time).
-    A short silence is inserted between turns — never at the ends. The result's
-    sample rate is the rate the server reported for the segments.
-    """
-    pcm = bytearray()
-    sample_rate_out = _DEFAULT_SAMPLE_RATE
-    for index, (voice, turn_text) in enumerate(segments):
-        config = SpeakConfig(
-            text=turn_text, voice=voice, language=language, sample_rate=sample_rate
-        )
-        result = synthesize(api_key, config, connect=connect, on_warning=on_warning)
-        if index:
-            pcm.extend(audio.silence(result.sample_rate, _INTER_TURN_SILENCE_SECONDS))
-        pcm.extend(result.pcm)
-        sample_rate_out = result.sample_rate
-    return SpeakResult(bytes(pcm), sample_rate_out, _pcm_duration_seconds(pcm, sample_rate_out))
+    """Synthesize the ``(voice, text)`` turns and join them, with a short silence between
+    turns and none at the ends."""
+    turns, rate = synthesize_turns(
+        api_key,
+        segments,
+        language=language,
+        sample_rate=sample_rate,
+        connect=connect,
+        on_warning=on_warning,
+    )
+    return _result(audio.silence(rate, _INTER_TURN_SILENCE_SECONDS).join(turns), rate)
