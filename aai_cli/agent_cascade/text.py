@@ -17,16 +17,32 @@ _TERMINATORS = ".!?"
 # makes choppy TTS. Hard terminators (_TERMINATORS) always end a clause.
 _SOFT_SEPARATORS = ",;:"
 
+# The same marks in Japanese and Chinese, which put no space after them.
+_WIDE_TERMINATORS = "。！？"
+_WIDE_SOFT_SEPARATORS = "、，；"
+# What still belongs to the sentence that a wide mark ends: a closing quote or bracket, or
+# one more mark ("！？").
+_WIDE_TRAILERS = "」』）】”’" + _WIDE_TERMINATORS
+# A Japanese or Chinese character says about as much as two or three Latin ones, so a clause
+# is worth speaking on its own at fewer characters than ``min_chars``.
+_MIN_WIDE_CLAUSE_CHARS = 10
+
 
 def _is_boundary(text: str, index: int) -> bool:
-    """True when the char at ``index`` ends a clause: it is *followed by whitespace*.
+    """True when the char at ``index`` ends a clause: it is *followed by whitespace*, or it is
+    a wide mark and what follows is the next clause.
 
     End-of-buffer is deliberately NOT a boundary: :func:`pop_clauses` is fed partial streamed
     chunks, so a terminator that merely sits at the current end may be mid-token ("$3." before
     "50" streams in) — flushing it would split a number. The remainder is re-buffered and the
     caller flushes the final tail at end-of-stream, so nothing is lost.
     """
-    return index + 1 < len(text) and text[index + 1].isspace()
+    if index + 1 == len(text):
+        return False
+    following = text[index + 1]
+    if text[index] in _WIDE_TERMINATORS + _WIDE_SOFT_SEPARATORS:
+        return following not in _WIDE_TRAILERS
+    return following.isspace()
 
 
 def _ends_sentence(text: str, index: int, char: str) -> bool:
@@ -45,7 +61,8 @@ def pop_clauses(buffer: str, *, min_chars: int) -> tuple[list[str], str]:
 
     A hard terminator (``.``/``!``/``?``) followed by whitespace always ends a clause; a soft
     separator (``,``/``;``/``:``) ends one only when the clause built since the last boundary is
-    at least ``min_chars`` long, so a tiny fragment ("Yes,") isn't synthesized on its own. A
+    at least ``min_chars`` long, so a tiny fragment ("Yes,") isn't synthesized on its own. The
+    Japanese and Chinese marks need no whitespace, and their soft ones have their own minimum. A
     terminator at the very end of ``buffer`` is held (it may be mid-token under streaming), so
     returns the flushed clauses (each stripped, never blank) and the still-incomplete remainder
     to keep buffering. The caller flushes the final tail at end-of-stream.
@@ -53,14 +70,13 @@ def pop_clauses(buffer: str, *, min_chars: int) -> tuple[list[str], str]:
     clauses: list[str] = []
     start = 0
     for index, char in enumerate(buffer):
-        is_hard = char in _TERMINATORS
-        is_soft = char in _SOFT_SEPARATORS
+        is_hard = char in _TERMINATORS + _WIDE_TERMINATORS
+        is_soft = char in _SOFT_SEPARATORS + _WIDE_SOFT_SEPARATORS
         if not (is_hard or is_soft) or not _is_boundary(buffer, index):
             continue
-        # +1/+2 are equivalent here: _is_boundary guarantees text[index+1] is whitespace or EOF,
-        # so any extra char a +2 would include is stripped off the clause anyway.
-        clause = buffer[start : index + 1].strip()  # pragma: no mutate
-        if is_soft and len(clause) < min_chars:
+        clause = buffer[start : index + 1].strip()
+        minimum = _MIN_WIDE_CLAUSE_CHARS if char in _WIDE_SOFT_SEPARATORS else min_chars
+        if is_soft and len(clause) < minimum:
             continue  # too short to speak on its own — keep accumulating
         if clause:
             clauses.append(clause)

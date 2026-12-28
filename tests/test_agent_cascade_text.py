@@ -101,3 +101,46 @@ def test_pop_clauses_flushes_hard_terminator_regardless_of_min_chars(min_chars):
     chunks, remainder = pop_clauses("Hi. ", min_chars=min_chars)
     assert chunks == ["Hi."]
     assert remainder == " "
+
+
+@pytest.mark.parametrize(
+    ("buffer", "clauses", "remainder"),
+    [
+        pytest.param(
+            "今日は晴れです。明日は雨です！傘は？はい",
+            ["今日は晴れです。", "明日は雨です！", "傘は？"],
+            "はい",
+            id="japanese",
+        ),
+        pytest.param(
+            "今天很好。明天下雨！要伞吗？好",
+            ["今天很好。", "明天下雨！", "要伞吗？"],
+            "好",
+            id="chinese",
+        ),
+        pytest.param("本当ですか！？はい", ["本当ですか！？"], "はい", id="stacked-marks"),
+        pytest.param(
+            "「はい。」と言いました。次", ["「はい。」と言いました。"], "次", id="inside-a-quote"
+        ),
+        pytest.param("今日は晴れです。", [], "今日は晴れです。", id="more-may-follow"),
+        pytest.param("はい。 次", ["はい。"], " 次", id="with-a-space"),
+        pytest.param(
+            "明日はずっと雨で、傘を持って", [], "明日はずっと雨で、傘を持って", id="9-characters"
+        ),
+        pytest.param(
+            "明日もずっと雨だし、傘を持って",
+            ["明日もずっと雨だし、"],
+            "傘を持って",
+            id="10-characters",
+        ),
+        pytest.param(
+            "如果明天早上下大雨，我们", ["如果明天早上下大雨，"], "我们", id="chinese-comma"
+        ),
+        pytest.param("如果明天早上下大雨；我们", ["如果明天早上下大雨；"], "我们", id="semicolon"),
+    ],
+)
+def test_pop_clauses_ends_japanese_and_chinese_clauses_without_a_space(buffer, clauses, remainder):
+    # GIVEN a reply in a language that puts no space after a sentence
+    # WHEN it streams in, with the minimum `assembly live` uses for Latin text
+    # THEN each finished sentence can be spoken at once, and a clause from 10 characters on
+    assert pop_clauses(buffer, min_chars=25) == (clauses, remainder)

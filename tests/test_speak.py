@@ -240,6 +240,19 @@ def test_language_reaches_the_service_by_name(fake_synthesize, language):
     assert fake_synthesize["cfg"].query_params()["language"] == "japanese"
 
 
+def test_without_language_the_voice_speaks_its_own(fake_synthesize):
+    # GIVEN a voice whose own language is not English
+    # WHEN no --language is given
+    result = runner.invoke(
+        app, ["--sandbox", "speak", "Hola", "--voice", "aai-antonioluis", "--json"]
+    )
+
+    # THEN no language is sent, so the service takes the voice's own
+    assert result.exit_code == 0
+    assert "language" not in fake_synthesize["cfg"].query_params()
+    assert json.loads(result.stdout)["language"] is None
+
+
 def test_default_voice_is_jane_in_every_language(monkeypatch, fake_synthesize):
     # Every built-in voice speaks every language: --language only sets the language.
     monkeypatch.setattr("aai_cli.commands.speak._exec.audio.play_pcm", lambda *a, **k: None)

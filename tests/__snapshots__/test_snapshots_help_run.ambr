@@ -847,8 +847,8 @@
   │                                              Romanian, Russian, Swedish,     │
   │                                              Turkish, Urdu, Vietnamese.      │
   │                                              Every built-in voice speaks all │
-  │                                              of them.                        │
-  │                                              [default: English]              │
+  │                                              of them. Default: the voice's   │
+  │                                              own language.                   │
   │ --sample-rate          INTEGER RANGE [x>=1]  Output sample rate in Hz        │
   │                                              (positive). Server default if   │
   │                                              omitted.                        │

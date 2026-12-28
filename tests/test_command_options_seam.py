@@ -97,7 +97,7 @@ SPEAK_DEFAULTS = speak_exec.SpeakOptions(
     text=None,
     url=None,
     voice=[],
-    language=speak_exec.DEFAULT_LANGUAGE,
+    language=None,
     sample_rate=None,
     out=None,
 )
