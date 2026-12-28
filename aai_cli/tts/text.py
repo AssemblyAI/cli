@@ -23,8 +23,9 @@ _MAX_CHUNK_CHARS = 500  # pragma: no mutate -- a +-1 char budget is immaterial
 # preferred break, then paragraph/line breaks, then a word boundary, and finally a bare
 # character split for an over-long blob with none of the above (e.g. a PDF with no
 # terminators). Japanese and Chinese put no space after a terminator or between words, so
-# their full-width terminators count alone, and a comma is their next best break. Keeping the terminator with the preceding chunk ("end") preserves the
-# punctuation the model needs for prosody.
+# their full-width terminators count alone, and a comma is their next best break. Keeping
+# the terminator with the preceding chunk ("end") preserves the punctuation the model needs
+# for prosody.
 _SEPARATORS = [". ", "! ", "? ", "。", "！", "？", "\n\n", "\n", "、", "，", " ", ""]
 
 
