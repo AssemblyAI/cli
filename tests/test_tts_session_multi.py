@@ -5,6 +5,7 @@ to keep both under the 500-line file gate."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
 
 import pytest
@@ -134,6 +135,14 @@ def test_terminate_waits_for_termination_skipping_late_frames():
     )
     session.synthesize("k", session.SpeakConfig(text="hi"), connect=lambda *a, **k: ws)
     assert ws.recv_timeouts == [60.0, 60.0, 60.0, 60.0]
+
+
+def test_open_session_is_immutable():
+    opened = session.OpenSession(FakeWS([]), 24000)
+    # A computed field name (not a string literal), so ruff's B010 leaves the setattr in place.
+    field_name = dataclasses.fields(opened)[0].name
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        setattr(opened, field_name, None)
 
 
 def test_error_after_terminate_is_an_api_error():
