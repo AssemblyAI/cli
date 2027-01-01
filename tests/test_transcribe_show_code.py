@@ -128,21 +128,35 @@ def test_transcribe_show_code_output_utterances_generates_loop(monkeypatch):
     assert 'print(f"Speaker {utt.speaker}: {utt.text}")' in result.output
 
 
-def test_transcribe_show_code_defaults_to_universal_3_5_pro(monkeypatch):
-    # With no --speech-model, the batch request defaults to universal-3-5-pro,
-    # delivered via the plural speech_models list (it's not in the SpeechModel enum).
+def test_transcribe_show_code_defaults_to_stt_3_7_with_universal_2_fallback(monkeypatch):
+    # With no --speech-model, the batch request names assemblyai-stt-3-7 plus
+    # universal-2 for the languages 3.7 doesn't cover, delivered via the plural
+    # speech_models list (they're not in the SpeechModel enum). Filler words stay
+    # out unless --disfluencies asks for them.
     def _boom(*a, **k):
         raise AssertionError("must not transcribe")
 
     monkeypatch.setattr("aai_cli.app.transcribe.run.client.transcribe", _boom)
     result = runner.invoke(app, ["transcribe", "--sample", "--show-code"])
     assert result.exit_code == 0
-    assert "speech_models=['universal-3-5-pro']" in result.output
+    assert "speech_models=['assemblyai-stt-3-7', 'universal-2']" in result.output
+    assert "disfluencies=False" in result.output
+
+
+def test_transcribe_show_code_disfluencies_flag_wins_over_default(monkeypatch):
+    def _boom(*a, **k):
+        raise AssertionError("must not transcribe")
+
+    monkeypatch.setattr("aai_cli.app.transcribe.run.client.transcribe", _boom)
+    result = runner.invoke(app, ["transcribe", "--sample", "--disfluencies", "--show-code"])
+    assert result.exit_code == 0
+    assert "speech_models=['assemblyai-stt-3-7', 'universal-2']" in result.output
+    assert "disfluencies=True" in result.output
 
 
 def test_transcribe_show_code_explicit_model_suppresses_default(monkeypatch):
     # An explicit --speech-model wins: the singular speech_model is emitted and the
-    # universal-3-5-pro speech_models default is not injected alongside it.
+    # speech_models default (and its disfluencies setting) is not injected alongside it.
     def _boom(*a, **k):
         raise AssertionError("must not transcribe")
 
@@ -151,6 +165,21 @@ def test_transcribe_show_code_explicit_model_suppresses_default(monkeypatch):
     assert result.exit_code == 0
     assert "speech_model='best'" in result.output
     assert "speech_models" not in result.output
+    assert "disfluencies" not in result.output
+
+
+def test_transcribe_show_code_config_models_suppress_default(monkeypatch):
+    # The plural --config speech_models=… list wins the same way.
+    def _boom(*a, **k):
+        raise AssertionError("must not transcribe")
+
+    monkeypatch.setattr("aai_cli.app.transcribe.run.client.transcribe", _boom)
+    result = runner.invoke(
+        app, ["transcribe", "--sample", "--config", "speech_models=universal-2", "--show-code"]
+    )
+    assert result.exit_code == 0
+    assert "speech_models=['universal-2']" in result.output
+    assert "disfluencies" not in result.output
 
 
 def test_transcribe_show_code_rejects_bucket_urls(monkeypatch):

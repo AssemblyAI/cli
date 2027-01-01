@@ -19,8 +19,10 @@ automatically in human mode.
 
 High-value flags (run `assembly transcribe --help` for the full set):
 
-- Model/language: `--speech-model` (best, nano, slam-1, universal),
+- Model/language: `--speech-model` (best, nano, slam-1, universal; when unset,
+  `assemblyai-stt-3-7`, with `universal-2` for languages it doesn't support),
   `--language-code en_us`, `--language-detection`.
+- Filler words: removed by default; `--disfluencies` keeps them.
 - Diarization: `--speaker-labels`, `--speakers-expected N`, `--multichannel`.
 - PII: `--redact-pii`, `--redact-pii-policy person_name,...`,
   `--redact-pii-sub hash|entity_name`, `--redact-pii-audio`.

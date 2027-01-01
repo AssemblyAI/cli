@@ -26,11 +26,13 @@ from aai_cli.core import choices, client, config_builder, jsonshape, llm, remote
 from aai_cli.core.errors import UsageError
 from aai_cli.ui import output
 
-# The default batch model when no `--speech-model` (or `--config speech_model(s)=…`)
-# is given. `universal-3-5-pro` is not a member of the SDK's `SpeechModel` enum
-# (which backs `--speech-model`), so it's delivered through the plural `speech_models`
-# list field, which takes raw model-id strings.
-DEFAULT_BATCH_SPEECH_MODELS = ("universal-3-5-pro",)
+# The default batch models when no `--speech-model` (or `--config speech_model(s)=…`)
+# is given. AssemblyAI-STT-3.7 transcribes the 32 languages it supports; with
+# language detection on it never falls back by itself, so `universal-2` is listed to
+# cover every other language. Neither id is in the SDK's `SpeechModel` enum (which
+# backs `--speech-model`), so they go through the plural `speech_models` list field,
+# which takes raw model-id strings.
+DEFAULT_BATCH_SPEECH_MODELS = ("assemblyai-stt-3-7", "universal-2")
 
 
 def out_payload(
@@ -335,6 +337,20 @@ def _print_show_code(opts: TranscribeOptions, merged: dict[str, object]) -> None
     )
 
 
+def _apply_default_speech_models(merged: dict[str, object]) -> None:
+    """Fill in the default models when the request names none.
+
+    An explicit `--speech-model`, `--config speech_model(s)=…`, or config file wins
+    and keeps that model's own defaults.
+    """
+    if "speech_model" in merged or "speech_models" in merged:
+        return
+    merged["speech_models"] = list(DEFAULT_BATCH_SPEECH_MODELS)
+    # AssemblyAI-STT-3.7 keeps filler words unless told otherwise; `--disfluencies`
+    # is opt-in, so ask for clean text when the request doesn't set it.
+    merged.setdefault("disfluencies", False)
+
+
 def run_transcribe(opts: TranscribeOptions, state: AppState, *, json_mode: bool) -> None:
     """Execute one `assembly transcribe` invocation from already-parsed flags."""
     # Module-load order: transcribe_batch imports this module, so import it lazily.
@@ -361,10 +377,7 @@ def run_transcribe(opts: TranscribeOptions, state: AppState, *, json_mode: bool)
     merged = config_builder.merge_transcribe_config(
         flags=flags, overrides=opts.config_kv, config_file=opts.config_file
     )
-    # Apply the default model only when the request specifies none, so an explicit
-    # `--speech-model`, `--config speech_model(s)=…`, or config file still wins.
-    if "speech_model" not in merged and "speech_models" not in merged:
-        merged["speech_models"] = list(DEFAULT_BATCH_SPEECH_MODELS)
+    _apply_default_speech_models(merged)
     transcribe_validate.validate_speakers_expected(merged)
 
     batch_sources = transcribe_sources.expand_sources(
