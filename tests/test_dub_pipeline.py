@@ -2,7 +2,7 @@
 the transcribe → translate → synthesize → ffmpeg mux orchestration, voice
 assignment, and the failure modes of each boundary. The LLM Gateway, streaming
 TTS, and ffmpeg are faked at the modules dub_exec calls into (`llm.complete`,
-`session.synthesize`, `client.transcribe`) and at `mediafile.run_ffmpeg`; the
+`session.synthesize_turns`, `client.transcribe`) and at `mediafile.run_ffmpeg`; the
 pure helpers and validation order live in test_dub_exec.py."""
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ from aai_cli.commands.dub import _exec as dub_exec
 from aai_cli.core import client, llm
 from aai_cli.core.errors import APIError, CLIError
 from aai_cli.tts import session
-from aai_cli.tts.session import SpeakResult
 from tests._clip_helpers import plain
 from tests._dub_helpers import (
     DEFAULTS,
@@ -293,10 +292,8 @@ def test_transcript_id_reuses_existing_transcript(
     )
     monkeypatch.setattr(
         session,
-        "synthesize",
-        lambda api_key, cfg, **_: SpeakResult(
-            pcm=b"\xaa" * 2000, sample_rate=300, audio_duration_seconds=0.0
-        ),
+        "synthesize_turns",
+        lambda api_key, segments, **_: ([b"\xaa" * 2000], 300),
     )
 
     opts = dataclasses.replace(DEFAULTS, media=str(media), transcript_id="tr_99")
@@ -376,21 +373,19 @@ def test_empty_translation_is_an_api_error(media, fake_synthesize, fake_ffmpeg, 
     assert f"empty translation for utterance 2 ({'a' * 50!r})." in exc.value.message
 
 
-def test_mixed_sample_rates_are_an_api_error(
-    media, fake_transcribe, fake_translate, fake_ffmpeg, monkeypatch
+def test_synthesis_warnings_are_shown(
+    media, fake_transcribe, fake_translate, fake_ffmpeg, monkeypatch, capsys
 ):
-    rates = iter([100, 200])
-    monkeypatch.setattr(
-        session,
-        "synthesize",
-        lambda api_key, cfg, **_: SpeakResult(
-            pcm=b"\x01\x02", sample_rate=next(rates), audio_duration_seconds=0.0
-        ),
-    )
-    opts = dataclasses.replace(DEFAULTS, media=str(media))
-    with pytest.raises(APIError) as exc:
-        _run(opts, json_mode=False)
-    assert "mixed sample rates ([100, 200])" in exc.value.message
+    # GIVEN a synthesis that has something to say, such as a wait for the session limit
+    def _warn(api_key, segments, *, language, on_warning):
+        on_warning("continuing in 41 s.")
+        return [b"\x01\x02" for _ in segments], SAMPLE_RATE
+
+    monkeypatch.setattr(session, "synthesize_turns", _warn)
+    # WHEN dubbing with --json
+    _run(dataclasses.replace(DEFAULTS, media=str(media)), json_mode=True)
+    # THEN the warning is a JSON object on stderr
+    assert '{"warning": "continuing in 41 s."}' in capsys.readouterr().err
 
 
 def test_ffmpeg_failure_reports_last_stderr_line(

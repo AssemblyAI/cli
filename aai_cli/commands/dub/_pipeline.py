@@ -19,7 +19,6 @@ from aai_cli.core import jsonshape
 from aai_cli.core import llm as gateway
 from aai_cli.core.errors import APIError, CLIError
 from aai_cli.tts import audio, dialogue, session, voices
-from aai_cli.tts.session import SpeakConfig
 from aai_cli.ui import output
 
 if TYPE_CHECKING:
@@ -188,26 +187,15 @@ def synthesize(
     json_mode: bool,
     quiet: bool,
 ) -> tuple[list[bytes], int]:
-    """Synthesize each ``(voice, text)`` segment; returns the PCM list + sample rate.
-
-    Every segment must come back at one rate — the timeline math places segments
-    by sample position, so a mid-run rate change would silently shift timing.
-    """
+    """Synthesize each ``(voice, text)`` segment; returns the PCM list + sample rate."""
     synthesizing = f"Synthesizing {len(segments)} segment(s)…"
     with output.status(synthesizing, json_mode=json_mode, quiet=quiet):
-        results = [
-            session.synthesize(
-                api_key,
-                SpeakConfig(text=text, voice=voice, language=language),
-                on_warning=lambda m: output.emit_warning(m, json_mode=json_mode),
-            )
-            for voice, text in segments
-        ]
-    rates = {result.sample_rate for result in results}
-    if len(rates) > 1:
-        raise APIError(f"TTS service returned mixed sample rates ({sorted(rates)}).")
-    # `segments` is never empty (utterances_of raised otherwise), so results[0] exists.
-    return [result.pcm for result in results], results[0].sample_rate
+        return session.synthesize_turns(
+            api_key,
+            segments,
+            language=language,
+            on_warning=lambda m: output.emit_warning(m, json_mode=json_mode),
+        )
 
 
 def warn_ignored_voice_pins(

@@ -10,7 +10,7 @@ unit-tested against fakes. ``engine`` re-exports all three, so importers keep us
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
 from aai_cli.agent_cascade import brain, plan, streamer
@@ -18,6 +18,7 @@ from aai_cli.agent_cascade._runtime import Worker as _Worker
 from aai_cli.agent_cascade._runtime import spawn_thread as _spawn_thread
 from aai_cli.agent_cascade.config import CascadeConfig
 from aai_cli.core import client
+from aai_cli.tts import conversation
 from aai_cli.tts import session as tts_session
 from aai_cli.tts.session import SpeakConfig
 
@@ -95,8 +96,12 @@ class CascadeDeps:
     ]
     # synthesize(text, sink): streaming TTS — sink is called with each PCM frame as it
     # arrives so playback starts on the first frame instead of after the whole clause.
-    synthesize: Callable[[str, Callable[[bytes], None]], None]
+    # A sink that returns False (a barge-in) ends the clause there. What the leg itself
+    # returns is not used.
+    synthesize: Callable[[str, conversation.Sink], object]
     spawn: Callable[[Callable[[], None]], _Worker] = _spawn_thread
+    # Release what the legs keep open between replies (the TTS session).
+    close: Callable[[], None] = field(default=lambda: None)
 
     @classmethod
     def real(
@@ -116,14 +121,18 @@ class CascadeDeps:
         # gates --files writes (None on the non-files path, where the graph never pauses).
         stream_reply = streamer.build_streamer(api_key, config, approver=approver)
 
-        def synthesize(text: str, sink: Callable[[bytes], None]) -> None:
-            spec = SpeakConfig(
-                text=text,
-                voice=config.voice,
-                language=config.language,
-                sample_rate=TTS_SAMPLE_RATE,
-                extra=config.tts_extra,
-            )
-            tts_session.synthesize(api_key, spec, on_audio=lambda chunk, _rate: sink(chunk))
+        spec = SpeakConfig(
+            text="",
+            voice=config.voice,
+            language=config.language,
+            sample_rate=TTS_SAMPLE_RATE,
+            extra=config.tts_extra,
+        )
+        voice = conversation.Conversation(lambda: tts_session.open_session(api_key, spec, None))
 
-        return cls(run_stt=run_stt, stream_reply=stream_reply, synthesize=synthesize)
+        return cls(
+            run_stt=run_stt,
+            stream_reply=stream_reply,
+            synthesize=voice.speak,
+            close=voice.close,
+        )

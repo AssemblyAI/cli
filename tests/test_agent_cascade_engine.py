@@ -293,6 +293,7 @@ def test_run_cascade_hands_the_session_to_on_session_before_greeting():
 
 def test_run_cascade_shuts_down_inflight_worker():
     worker = FakeWorker(alive=True)
+    joined_at_close = []
 
     def lazy_spawn(target):
         # Leave the reply "running" so shutdown is what joins it.
@@ -306,11 +307,13 @@ def test_run_cascade_shuts_down_inflight_worker():
         stream_reply=_deltas("hi"),
         synthesize=lambda text, sink: sink(b""),
         spawn=lazy_spawn,
+        close=lambda: joined_at_close.append(worker.joined),
     )
     run_cascade(
         renderer=FakeRenderer(), player=FakePlayer(), config=CascadeConfig(greeting=""), deps=deps
     )
     assert worker.joined == 1
+    assert joined_at_close == [1]  # the legs close once, after the worker is done with them
 
 
 def test_run_cascade_reraises_recorded_leg_error():

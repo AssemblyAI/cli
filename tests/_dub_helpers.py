@@ -19,7 +19,7 @@ from aai_cli.app import mediafile
 from aai_cli.commands.dub._exec import DubOptions
 from aai_cli.core import client, config, llm
 from aai_cli.tts import session
-from aai_cli.tts.session import SpeakResult
+from aai_cli.tts.session import SpeakConfig
 
 # The CLI's flag defaults, as data. Tests override per-case with dataclasses.replace.
 DEFAULTS = DubOptions(
@@ -104,16 +104,15 @@ def record_translate(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]
     return calls
 
 
-def record_synthesize(monkeypatch: pytest.MonkeyPatch) -> list[object]:
-    """Record each TTS request; segment i comes back as 100 bytes of 0xA1+i."""
-    calls: list[object] = []
+def record_synthesize(monkeypatch: pytest.MonkeyPatch) -> list[SpeakConfig]:
+    """Record each segment to speak; segment i comes back as 100 bytes of 0xA1+i."""
+    calls: list[SpeakConfig] = []
 
-    def _fake(api_key, cfg, *, connect=None, on_warning=None):
-        calls.append(cfg)
-        pcm = bytes([0xA0 + len(calls)]) * 100
-        return SpeakResult(pcm=pcm, sample_rate=SAMPLE_RATE, audio_duration_seconds=0.5)
+    def _fake(api_key, segments, *, language, on_warning):
+        calls.extend(SpeakConfig(text, voice=voice, language=language) for voice, text in segments)
+        return [bytes([0xA1 + i]) * 100 for i in range(len(segments))], SAMPLE_RATE
 
-    monkeypatch.setattr(session, "synthesize", _fake)
+    monkeypatch.setattr(session, "synthesize_turns", _fake)
     return calls
 
 

@@ -5,6 +5,7 @@ to keep both under the 500-line file gate."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
 
 import pytest
@@ -136,6 +137,14 @@ def test_terminate_waits_for_termination_skipping_late_frames():
     assert ws.recv_timeouts == [60.0, 60.0, 60.0, 60.0]
 
 
+def test_open_session_is_immutable():
+    opened = session.OpenSession(FakeWS([]), 24000)
+    # A computed field name (not a string literal), so ruff's B010 leaves the setattr in place.
+    field_name = dataclasses.fields(opened)[0].name
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        setattr(opened, field_name, None)
+
+
 def test_error_after_terminate_is_an_api_error():
     ws = FakeWS(
         [
@@ -165,3 +174,56 @@ def test_synthesize_chunked_empty_text_returns_silent_default():
     assert result.pcm == b""
     assert result.sample_rate == 24000
     assert result.audio_duration_seconds == 0.0
+
+
+def _refusal(code: int, retry_after: int | None) -> FakeWS:
+    frame = {"type": "Error", "error_code": code, "error": "Too many sessions opened"}
+    return FakeWS([json.dumps({**frame, "retry_after_seconds": retry_after})])
+
+
+@pytest.fixture
+def slept(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The waits asked for, in seconds, none of them waited."""
+    waits: list[float] = []
+    monkeypatch.setattr("aai_cli.tts.session.time.sleep", waits.append)
+    return waits
+
+
+@pytest.mark.parametrize("warn", [True, False])
+def test_synthesize_waits_once_for_the_new_session_limit(slept, warn):
+    # GIVEN an account that has used up its new sessions for this minute
+    refused = _refusal(3009, 41)
+    sockets = [refused, FakeWS([begin_frame(), audio_chunk(b"\x01\x02"), flush_done_frame()])]
+    warnings: list[str] = []
+    # WHEN it speaks
+    result = session.synthesize(
+        "k",
+        session.SpeakConfig(text="hi"),
+        connect=lambda *a, **k: sockets.pop(0),
+        on_warning=warnings.append if warn else None,
+    )
+    # THEN it waits as long as the service says, says so, and then speaks
+    assert slept == [41]
+    assert warnings == (["Too many new speech sessions; continuing in 41 s."] if warn else [])
+    assert result.pcm == b"\x01\x02"
+    assert refused.closed is True
+
+
+@pytest.mark.parametrize(
+    ("code", "retry_after", "opened"),
+    [
+        pytest.param(3009, 41, 2, id="refused-again-after-the-wait"),
+        pytest.param(3009, None, 1, id="no-wait-named"),
+        pytest.param(3005, 2, 1, id="another-refusal"),
+    ],
+)
+def test_synthesize_gives_up_on_a_refused_session(slept, code, retry_after, opened):
+    # GIVEN a service that refuses every session
+    sockets = [_refusal(code, retry_after), _refusal(code, retry_after)]
+    # WHEN something is spoken THEN the reason is the error, after one wait at most
+    with pytest.raises(APIError, match=rf"rejected the session \({code}\): Too many"):
+        session.synthesize(
+            "k", session.SpeakConfig(text="hi"), connect=lambda *a, **k: sockets.pop(0)
+        )
+    assert 2 - len(sockets) == opened
+    assert len(slept) == opened - 1
